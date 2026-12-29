@@ -74,6 +74,24 @@ struct
       val () = checkVec3 "Quat.fromMat3 recovers rotation"
                  (G.Vec3.v (0.0, 1.0, 0.0),
                   G.Quat.rotateV (qFrom, G.Vec3.v (1.0, 0.0, 0.0)))
+
+      val _ = Harness.section "Quat degenerate input"
+      val zeroQ = G.Quat.quat (0.0, 0.0, 0.0, 0.0)
+      val () = checkQuat "Quat.fromAxisAngle zero axis = id"
+                 (G.Quat.id, G.Quat.fromAxisAngle (G.Vec3.zero, G.radians 90.0))
+      val () = checkVec3 "Quat.rotateV non-unit = rotateV normalized"
+                 (byQuat, G.Quat.rotateV (G.Quat.scale (3.0, q), v))
+      val () = checkVec3 "Quat.rotateV non-unit = toMat4"
+                 (G.Mat4.transformDir (G.Quat.toMat4 (G.Quat.quat (1.0,2.0,3.0,4.0)), v),
+                  G.Quat.rotateV (G.Quat.quat (1.0,2.0,3.0,4.0), v))
+      val () = checkVec3 "Quat.rotateV zero quaternion = id" (v, G.Quat.rotateV (zeroQ, v))
+      val () = checkQuat "Quat.normalize zero = id" (G.Quat.id, G.Quat.normalize zeroQ)
+      val () = checkQuat "Quat.normalize large"
+                 (G.Quat.quat (0.6, 0.0, 0.8, 0.0),
+                  G.Quat.normalize (G.Quat.quat (3E200, 0.0, 4E200, 0.0)))
+      val () = checkQuat "Quat.normalize small"
+                 (G.Quat.quat (0.6, 0.0, 0.8, 0.0),
+                  G.Quat.normalize (G.Quat.quat (3E~200, 0.0, 4E~200, 0.0)))
     in
       ()
     end

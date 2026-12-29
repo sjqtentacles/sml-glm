@@ -22,7 +22,7 @@ directly onto what a GPU expects.
 
 ## Status
 
-- 95 assertions, green on MLton and Poly/ML.
+- 148 assertions, green on MLton and Poly/ML.
 - Basis-library only; deterministic across compilers.
 
 ## Install
@@ -117,8 +117,14 @@ depth `z` in `[0, 1]`); `unproject` is its inverse and returns `Vec3.zero` when
 - **Column-major** storage (`Mat4.toList` yields elements in column order).
 - Right-handed coordinate system; `lookAt`/`perspective` produce a right-handed
   view looking down `-Z`, matching OpenGL.
-- Inverses of singular matrices return `NONE` rather than raising.
+- Inverses of singular matrices return `NONE` rather than raising. A determinant
+  no larger than its own rounding error counts as zero.
 - `normalize` of a zero vector returns the zero vector (no division by zero).
+  `length` and `normalize` also work for components as large as 1E300 or as
+  small as 1E~300, whose squares overflow or underflow.
+- `rotate` and `fromAxisAngle` with a zero axis give the identity, and `rotateV`
+  normalizes its quaternion. `lookAt` gives a valid view matrix even when `up`
+  is parallel to the view direction or `eye = center`; see `glm.sig`.
 - `Real.==` underlies `equal`; use `approx eps` for tolerance-based comparison.
 
 ## Build & test
