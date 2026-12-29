@@ -556,15 +556,26 @@ struct
          else if ay <= az then (0.0, 1.0, 0.0)
          else (0.0, 0.0, 1.0) end
 
+    (* The up vector to use with the unit view direction f. If `up` is nearly
+       parallel to f, `side` still points the right way but rounding tilts it
+       towards f; the vector at right angles to both does not have that problem.
+       Closer still, `side` is mostly rounding error and means nothing. *)
+    fun usableUp (f, up) =
+      let
+        val side = Vec3.cross (f, Vec3.normalize up)
+        val sine = Vec3.length side
+      in
+        if sine <= 1E~13 then awayFrom f
+        else if sine <= 1E~8 then Vec3.cross (Vec3.normalize side, f)
+        else up
+      end
+
     fun lookAt {eye, center, up} =
       let
         val toCenter = Vec3.sub (center, eye)
         val f = if Vec3.equal (toCenter, Vec3.zero) then (0.0, 0.0, ~1.0)
                 else Vec3.normalize toCenter              (* forward *)
-        (* The cross product with an `up` this close to parallel is mostly
-           rounding error, so its direction means nothing. *)
-        val sine = Vec3.length (Vec3.cross (f, Vec3.normalize up))
-        val up = if sine <= 1E~8 then awayFrom f else up
+        val up = usableUp (f, up)
         val s = Vec3.normalize (Vec3.cross (f, up))       (* right *)
         val u = Vec3.cross (s, f)                         (* true up *)
         val (sx,sy,sz) = s

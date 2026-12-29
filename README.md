@@ -22,7 +22,7 @@ directly onto what a GPU expects.
 
 ## Status
 
-- 148 assertions, green on MLton and Poly/ML.
+- 155 assertions, green on MLton and Poly/ML.
 - Basis-library only; deterministic across compilers.
 
 ## Install

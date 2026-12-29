@@ -196,7 +196,7 @@ sig
     val frustum : { left : real, right : real, bottom : real, top : real,
                     near : real, far : real } -> t
     (* Always a rotation and translation. If `up` is zero or parallel to the
-       view direction (within 1E~8 radians), the world axis least aligned with
+       view direction (within 1E~13 radians), the world axis least aligned with
        that direction is used instead; if `eye = center`, the view is along ~z. *)
     val lookAt : { eye : Vec3.t, center : Vec3.t, up : Vec3.t } -> t
 

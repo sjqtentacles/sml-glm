@@ -269,6 +269,16 @@ struct
       val () = checkVec3 "lookAt up near the view direction"
                  (G.Vec3.v (0.0, 1.0, 0.0),
                   G.Mat4.transformDir (nearUp, G.Vec3.v (0.0,0.0,~1.0)))
+      (* closer than 1E~8 radians, `up` still says which way is up *)
+      val nudged = {eye = G.Vec3.v (0.0,5.0,0.0), center = G.Vec3.zero,
+                    up = G.Vec3.v (0.0,1.0,~1E~9)}
+      val () = checkView "lookAt barely nudged up" nudged
+      val () = checkVec3 "lookAt barely nudged up: ~z is up"
+                 (G.Vec3.v (0.0, 1.0, 0.0),
+                  G.Mat4.transformDir (G.Mat4.lookAt nudged, G.Vec3.v (0.0,0.0,~1.0)))
+      val () = checkView "lookAt nudged up, oblique view"
+                 {eye = G.Vec3.v (1.0,2.0,3.0), center = G.Vec3.v (1.3,2.7,3.1),
+                  up = G.Vec3.v (0.3,0.7,0.10000000001)}
     in
       ()
     end
