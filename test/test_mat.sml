@@ -187,6 +187,98 @@ struct
                  (400.0, G.Vec3.x ctr)
       val () = checkClose "project origin -> screen center y"
                  (300.0, G.Vec3.y ctr)
+
+      val _ = Harness.section "singular up to rounding"
+      fun rows3 (a, b, c) = G.Mat3.fromRows (G.Vec3.v a, G.Vec3.v b, G.Vec3.v c)
+      fun isNone x = not (Option.isSome x)
+      (* the inverse exists and is right *)
+      fun inverts3 name m =
+        case G.Mat3.inverse m of
+            SOME inv => checkMat3 name (G.Mat3.id, G.Mat3.mul (m, inv))
+          | NONE => Harness.check name false
+      fun inverts4 name m =
+        case G.Mat4.inverse m of
+            SOME inv => checkMat4 name (G.Mat4.id, G.Mat4.mul (m, inv))
+          | NONE => Harness.check name false
+      val () = Harness.check "Mat2.inverse 0.1,0.7/0.3,2.1 = NONE"
+                 (isNone (G.Mat2.inverse
+                    (G.Mat2.fromRows (G.Vec2.v (0.1,0.7), G.Vec2.v (0.3,2.1)))))
+      val sing3 = rows3 ((0.1,0.2,0.3), (0.4,0.5,0.6), (0.7,0.8,0.9))
+      val () = Harness.check "Mat3.inverse 0.1..0.9 = NONE" (isNone (G.Mat3.inverse sing3))
+      val () = Harness.check "Mat3.inverse 1E~20 * 0.1..0.9 = NONE"
+                 (isNone (G.Mat3.inverse (G.Mat3.scale (1E~20, sing3))))
+      val flat = G.Mat4.fromRows
+                   (G.Vec4.v (0.1,0.2,0.3,0.0), G.Vec4.v (0.4,0.5,0.6,0.0),
+                    G.Vec4.v (0.7,0.8,0.9,0.0), G.Vec4.v (0.3,0.7,0.1,1.0))
+      val () = Harness.check "Mat4.inverse 0.1..0.9 block = NONE" (isNone (G.Mat4.inverse flat))
+      val () = checkVec3 "unproject through it = zero"
+                 (G.Vec3.zero,
+                  G.unproject {win = G.Vec3.v (1.0,2.0,0.5), model = flat, proj = G.Mat4.id,
+                               viewport = {x = 0.0, y = 0.0, width = 4.0, height = 4.0}})
+      (* a small determinant alone is not singular *)
+      val () = inverts3 "Mat3.inverse 1E~20 * m" (G.Mat3.scale (1E~20, m))
+      val () = inverts3 "Mat3.inverse unequal column and row scales"
+                 (rows3 ((1E~9,2E3,0.0), (0.0,3E3,1E~8), (1E~9,0.0,5E~8)))
+      val () = inverts3 "Mat3.inverse nearly parallel rows"
+                 (rows3 ((1.0,1.0,0.0), (1.0,1.000001,0.0), (0.0,0.0,1.0)))
+      val () = inverts4 "Mat4.inverse small scale"
+                 (G.Mat4.scaleM (G.Vec3.v (1E~20, 1E~30, 1E10)))
+      val () = Harness.check "Mat4.inverse far translation"
+                 (Option.isSome (G.Mat4.inverse (G.Mat4.translate (G.Vec3.v (1E15, ~1E15, 1E15)))))
+
+      val _ = Harness.section "degenerate rotate and lookAt"
+      val () = checkMat4 "Mat4.rotate zero axis = id"
+                 (G.Mat4.id, G.Mat4.rotate (G.pi, G.Vec3.zero))
+      val () = checkMat4 "Mat4.rotate tiny axis"
+                 (G.Mat4.rotateZ 0.7, G.Mat4.rotate (0.7, G.Vec3.v (0.0,0.0,1E~200)))
+      (* rigid: the upper 3x3 times its transpose is the identity, det = 1 *)
+      fun checkView name (arg as {eye, center, ...} : {eye : G.Vec3.t, center : G.Vec3.t, up : G.Vec3.t}) =
+        let
+          val m = G.Mat4.lookAt arg
+          val r = G.Mat4.mul (m, G.Mat4.translate eye)
+          val front = G.Mat4.transformPoint (m, center)
+        in
+          checkMat4 (name ^ ": orthonormal") (G.Mat4.id, G.Mat4.mul (r, G.Mat4.transpose r));
+          checkClose (name ^ ": det = 1") (1.0, G.Mat4.det m);
+          checkVec3 (name ^ ": center on ~z")
+            (G.Vec3.v (0.0, 0.0, ~(G.Vec3.dist (eye, center))), front)
+        end
+      val yUp = G.Vec3.v (0.0, 1.0, 0.0)
+      val () = checkView "lookAt straight down"
+                 {eye = G.Vec3.v (0.0,5.0,0.0), center = G.Vec3.zero, up = yUp}
+      val () = checkView "lookAt straight up"
+                 {eye = G.Vec3.v (1.0,2.0,3.0), center = G.Vec3.v (1.0,9.0,3.0), up = yUp}
+      val () = checkView "lookAt up parallel up to rounding"
+                 {eye = G.Vec3.v (1.0,2.0,3.0), center = G.Vec3.v (1.3,2.7,3.1),
+                  up = G.Vec3.v (0.9,2.1,0.3)}
+      val () = checkView "lookAt along x"
+                 {eye = G.Vec3.zero, center = G.Vec3.v (2.0,0.0,0.0), up = G.Vec3.v (1.0,0.0,0.0)}
+      val () = checkView "lookAt along z"
+                 {eye = G.Vec3.zero, center = G.Vec3.v (0.0,0.1,2.0), up = G.Vec3.v (0.0,~0.1,~2.0)}
+      val () = checkView "lookAt zero up"
+                 {eye = G.Vec3.zero, center = G.Vec3.v (1.0,1.0,0.0), up = G.Vec3.zero}
+      val () = checkView "lookAt eye = center"
+                 {eye = G.Vec3.v (1.0,2.0,3.0), center = G.Vec3.v (1.0,2.0,3.0), up = yUp}
+      (* a short or merely close up vector is still used *)
+      val () = checkMat4 "lookAt short up"
+                 (G.Mat4.lookAt {eye = G.Vec3.v (0.0,0.0,5.0), center = G.Vec3.zero, up = yUp},
+                  G.Mat4.lookAt {eye = G.Vec3.v (0.0,0.0,5.0), center = G.Vec3.zero,
+                                 up = G.Vec3.v (0.0,1E~12,0.0)})
+      val nearUp = G.Mat4.lookAt {eye = G.Vec3.v (0.0,5.0,0.0), center = G.Vec3.zero,
+                                  up = G.Vec3.v (0.0,1.0,~1E~6)}
+      val () = checkVec3 "lookAt up near the view direction"
+                 (G.Vec3.v (0.0, 1.0, 0.0),
+                  G.Mat4.transformDir (nearUp, G.Vec3.v (0.0,0.0,~1.0)))
+      (* closer than 1E~8 radians, `up` still says which way is up *)
+      val nudged = {eye = G.Vec3.v (0.0,5.0,0.0), center = G.Vec3.zero,
+                    up = G.Vec3.v (0.0,1.0,~1E~9)}
+      val () = checkView "lookAt barely nudged up" nudged
+      val () = checkVec3 "lookAt barely nudged up: ~z is up"
+                 (G.Vec3.v (0.0, 1.0, 0.0),
+                  G.Mat4.transformDir (G.Mat4.lookAt nudged, G.Vec3.v (0.0,0.0,~1.0)))
+      val () = checkView "lookAt nudged up, oblique view"
+                 {eye = G.Vec3.v (1.0,2.0,3.0), center = G.Vec3.v (1.3,2.7,3.1),
+                  up = G.Vec3.v (0.3,0.7,0.10000000001)}
     in
       ()
     end

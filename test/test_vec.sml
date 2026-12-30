@@ -63,6 +63,32 @@ struct
                  (1.0, G.Vec4.length (G.Vec4.v (1.0,0.0,0.0,0.0)))
       val () = checkVec4 "Vec4.normalize zero = zero"
                  (G.Vec4.zero, G.Vec4.normalize G.Vec4.zero)
+
+      (* squares overflow above about 1E154 and underflow below about 1E~162 *)
+      val _ = Harness.section "extreme lengths"
+      fun closeRel (ex, ac) = Real.abs (ac / ex - 1.0) <= 1E~12
+      val () = Harness.check "Vec2.length 1E200 scale"
+                 (closeRel (5E200, G.Vec2.length (G.Vec2.v (3E200, 4E200))))
+      val () = Harness.check "Vec2.length 1E~200 scale"
+                 (closeRel (5E~200, G.Vec2.length (G.Vec2.v (3E~200, ~4E~200))))
+      val () = Harness.check "Vec3.length 1E200 scale"
+                 (closeRel (3E200, G.Vec3.length (G.Vec3.v (1E200, 2E200, 2E200))))
+      val () = Harness.check "Vec4.length 1E~160 scale (partial underflow)"
+                 (closeRel (2E~160, G.Vec4.length (G.Vec4.v (1E~160, 1E~160, 1E~160, 1E~160))))
+      val () = checkVec2 "Vec2.normalize large"
+                 (G.Vec2.v (0.6, ~0.8), G.Vec2.normalize (G.Vec2.v (3E200, ~4E200)))
+      val () = checkVec3 "Vec3.normalize large"
+                 (G.Vec3.v (0.6, 0.8, 0.0), G.Vec3.normalize (G.Vec3.v (3E200, 4E200, 0.0)))
+      val () = checkVec3 "Vec3.normalize small"
+                 (G.Vec3.v (1.0, 0.0, 0.0), G.Vec3.normalize (G.Vec3.v (1E~200, 0.0, 0.0)))
+      val () = checkVec3 "Vec3.normalize subnormal"
+                 (G.Vec3.v (0.0, ~1.0, 0.0), G.Vec3.normalize (G.Vec3.v (0.0, ~1E~310, 0.0)))
+      val () = checkVec4 "Vec4.normalize large"
+                 (G.Vec4.v (0.5, 0.5, 0.5, 0.5),
+                  G.Vec4.normalize (G.Vec4.v (1E300, 1E300, 1E300, 1E300)))
+      val () = checkClose "Vec3.length zero" (0.0, G.Vec3.length G.Vec3.zero)
+      val () = Harness.check "Vec3.length infinite"
+                 (Real.== (Real.posInf, G.Vec3.length (G.Vec3.v (Real.posInf, 1.0, 0.0))))
     in
       ()
     end
