@@ -15,14 +15,17 @@ matrices (homogeneous 2D coords via `Mat3.mulV`), rasterized over a coordinate
 grid. Rendering uses the vendored `sml-raster` / `sml-image`.*
 
 `sml-glm` covers the pieces you reach for constantly when doing 3D math:
-2/3/4-component vectors, 3x3 and 4x4 matrices, quaternions, and the standard
-camera/projection transforms (`lookAt`, `perspective`, `ortho`). Matrices are
-stored **column-major**, matching the OpenGL convention, so the values map
-directly onto what a GPU expects.
+2/3/4-component vectors with the GLSL built-ins (`reflect`, `refract`,
+`clamp`, `smoothstep`, ...), 2x2, 3x3 and 4x4 matrices, quaternions, and the
+standard camera/projection transforms (`lookAt`, `perspective`, `ortho`) in
+both the OpenGL `[-1, 1]` and the Vulkan/Direct3D/WebGPU `[0, 1]` depth
+conventions. Matrices are stored **column-major**, matching the OpenGL
+convention, so the values map directly onto what a GPU expects.
 
 ## Status
 
-- 155 assertions, green on MLton and Poly/ML.
+- 680 assertions, green on MLton and Poly/ML; 61 of them are properties run
+  over 200 pseudo-random inputs each.
 - Basis-library only; deterministic across compilers.
 
 ## Install
@@ -80,12 +83,14 @@ val rotated = Glm.Quat.rotateV (mid, Glm.Vec3.v (1.0, 0.0, 0.0))
 
 | Module | Highlights |
 | --- | --- |
-| `Glm.Vec2` / `Vec3` / `Vec4` | `add`, `sub`, `scale`, `dot`, `cross` (Vec3), `length`, `normalize`, `lerp`, `dist`, `approx` |
-| `Glm.Mat2` | `mul`, `transpose`, `det`, `inverse` (`NONE` if singular), `mulV` |
-| `Glm.Mat3` | `mul`, `transpose`, `det`, `inverse` (`NONE` if singular), `mulV` |
-| `Glm.Mat4` | `mul`, `transpose`, `det`, `inverse`, `translate`, `scaleM`, `rotate`/`rotateX/Y/Z`, `perspective`, `ortho`, `frustum`, `lookAt`, `transformPoint`, `transformDir`, `toList` |
-| `Glm.Quat` | `fromAxisAngle`, `mul`, `conj`, `normalize`, `rotateV`, `slerp`, `toMat4`, `fromMat3` |
-| top level | `radians`, `degrees`, `clamp`, `lerp`, `pi`, `project`, `unproject` |
+| `Glm.Vec2` / `Vec3` / `Vec4` | `add`, `sub`, `scale`, `dot`, `cross` (Vec3), `length`, `normalize`, `lerp`, `dist`, `approx`; GLSL `min`, `max`, `abs`, `floor`, `ceil`, `fract`, `sign`, `clamp`, `reflect`, `refract`, `faceforward`; `angle`, `projectOnto`, `normalizeOpt`; `Vec2.perp`/`cross`/`rotate` |
+| `Glm.Mat2` | `mul`, `transpose`, `det`, `inverse` (`NONE` if singular), `mulV`, `get`/`row`/`col`, `trace`, `outerProduct`, `rotate`, `scaleM` |
+| `Glm.Mat3` | as `Mat2`, plus homogeneous 2D `translate`, `rotate`, `scaleM`, `transformPoint`, `transformDir` |
+| `Glm.Mat4` | `mul`, `transpose`, `det`, `inverse`, `inverseAffine`, `normalMatrix`, `translate`, `scaleM`, `shear`, `rotate`/`rotateX/Y/Z`, `perspective`, `ortho`, `frustum`, `lookAt` and their `ZO` / `LH` variants, `infinitePerspective`, `perspectiveFov`, `ortho2D`, `pickMatrix`, `transformPoint`, `transformDir`, `toMat3`/`fromMat3`, `toList` |
+| `Glm.Quat` | `fromAxisAngle`/`toAxisAngle`, `mul`, `conj`, `inverse`, `normalize`, `rotateV`, `slerp`, `nlerp`, `fromTo`, `lookRotation`, `toMat3`/`toMat4`, `fromMat3`/`fromMat4` |
+| top level | `radians`, `degrees`, `clamp`, `lerp`, `fract`, `sign`, `step`, `smoothstep`, `pi`, `project`, `unproject` and their `Opt` / `ZO` / `With` forms |
+
+The full list, with types, is in the [API reference](#api-reference) below.
 
 ### Mat2, frustum, and screen-space projection
 
@@ -112,11 +117,202 @@ case. `project` maps an object-space point to window coordinates (pixel `x`/`y`,
 depth `z` in `[0, 1]`); `unproject` is its inverse and returns `Vec3.zero` when
 `proj * model` is singular.
 
+### GLSL built-ins, 2D transforms, quaternion helpers
+
+```sml
+(* GLSL 4.60 sections 8.3 and 8.5, on Vec2 / Vec3 / Vec4 alike *)
+val n  = Glm.Vec3.unitY
+val i  = Glm.Vec3.normalize (Glm.Vec3.v (1.0, ~1.0, 0.0))
+val r  = Glm.Vec3.reflect (i, n)                 (* bounces off the floor *)
+val t  = Glm.Vec3.refract (i, n, 1.0 / 1.5)      (* zero on total internal reflection *)
+val c  = Glm.Vec3.clamp (r, Glm.Vec3.zero, Glm.Vec3.one)
+val th = Glm.Vec3.angle (i, n)                   (* accurate near 0 and pi *)
+val s  = Glm.smoothstep (0.0, 1.0, 0.25)
+
+(* 2D affine transforms as homogeneous Mat3 *)
+val m  = Glm.Mat3.mul (Glm.Mat3.translate (Glm.Vec2.v (3.0, ~1.0)),
+                       Glm.Mat3.mul (Glm.Mat3.rotate (Glm.radians 90.0),
+                                     Glm.Mat3.scaleM (Glm.Vec2.v (2.0, 0.5))))
+val p' = Glm.Mat3.transformPoint (m, Glm.Vec2.v (1.0, 2.0))      (* (2.0, 1.0) *)
+
+(* normals under a non-uniform scale need the inverse transpose *)
+val nm = Glm.Mat4.normalMatrix model             (* Mat3.t option *)
+
+(* quaternions *)
+val q  = Glm.Quat.fromTo (Glm.Vec3.unitX, Glm.Vec3.v (1.0, 1.0, 0.0))  (* shortest arc *)
+val (axis, angle) = Glm.Quat.toAxisAngle q
+val look = Glm.Quat.lookRotation { forward = Glm.Vec3.v (1.0, 0.0, ~1.0), up = Glm.Vec3.unitY }
+val qi = Glm.Quat.inverse q                      (* NONE for the zero quaternion *)
+```
+
+### Other clip spaces, and failures you can see
+
+```sml
+(* depth in [0, 1] for Vulkan / Direct3D / Metal / WebGPU *)
+val projZO = Glm.Mat4.perspectiveZO
+  { fovy = Glm.radians 60.0, aspect = 16.0 / 9.0, near = 0.1, far = 100.0 }
+(* left-handed eye space (camera looks down +z) *)
+val viewLH = Glm.Mat4.lookAtLH { eye = eye, center = center, up = up }
+val projLH = Glm.Mat4.perspectiveLH
+  { fovy = Glm.radians 60.0, aspect = 16.0 / 9.0, near = 0.1, far = 100.0 }
+
+(* NONE instead of a sentinel value *)
+val win = Glm.projectOpt   { obj = p, model = view, proj = proj, viewport = vp }
+val obj = Glm.unprojectOpt { win = w, model = view, proj = proj, viewport = vp }
+val v   = Glm.Mat4.lookAtOpt { eye = eye, center = center, up = up }  (* NONE if `up` is unusable *)
+
+(* picking many pixels: invert once *)
+val hit =
+  case Glm.Mat4.inverse (Glm.Mat4.mul (proj, view)) of
+    SOME inv => Glm.unprojectWith inv { win = Glm.Vec3.v (x, y, depth), viewport = vp }
+  | NONE => NONE
+```
+
+The `ZO` builders (`perspectiveZO`, `orthoZO`, `frustumZO`) map the near and far
+planes to depth 0 and 1; use `projectZO` / `unprojectZO` / `unprojectWithZO`
+with them. The `LH` builders are the right-handed matrices with eye-space z
+negated (`lookAtLH` negates x as well, since a left-handed camera's right is
+`cross (up, forward)`).
+
+## API reference
+
+`t` is the structure's own type; `vp` abbreviates
+`{ x : real, y : real, width : real, height : real }`. Angles are radians.
+
+### Top level
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `pi` | `real` | |
+| `radians`, `degrees` | `real -> real` | degrees to radians and back |
+| `clamp` | `real * real * real -> real` | `clamp (x, lo, hi)` |
+| `lerp` | `real * real * real -> real` | `lerp (a, b, t)`, not clamped |
+| `fract` | `real -> real` | `x - floor x`, in `[0, 1)`: a tiny negative `x` (`~1E~20`) gives the largest real below 1, not the `1.0` the subtraction rounds to; NaN for NaN or infinite `x` |
+| `sign` | `real -> real` | `~1`, `0` or `1`; `0` for NaN |
+| `step` | `real * real -> real` | `step (edge, x)`: 0 if `x < edge`, else 1 |
+| `smoothstep` | `real * real * real -> real` | `smoothstep (edge0, edge1, x)`; equal edges act as `step`, reversed edges give the falling curve, infinite edges give the limit (see Conventions) |
+| `project` | `{obj : Vec3.t, model : Mat4.t, proj : Mat4.t, viewport : vp} -> Vec3.t` | `gluProject`; `Vec3.zero` if w = 0 |
+| `unproject` | `{win : Vec3.t, model : Mat4.t, proj : Mat4.t, viewport : vp} -> Vec3.t` | `gluUnProject`; `Vec3.zero` on failure |
+| `projectOpt`, `unprojectOpt` | same arguments `-> Vec3.t option` | `NONE` where the two above return `Vec3.zero`, and for any NaN or infinite result |
+| `unprojectWith` | `Mat4.t -> {win : Vec3.t, viewport : vp} -> Vec3.t option` | takes the inverse of `proj * model` |
+| `projectZO`, `unprojectZO`, `unprojectWithZO` | as the three above | for `[0, 1]`-depth projections |
+
+### Vec2, Vec3, Vec4
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `v` | `real * ... * real -> t` | constructor |
+| `x`, `y`, `z`, `w` | `t -> real` | as many as the vector has |
+| `zero`, `one`, `unitX` ... `unitW` | `t` | |
+| `toList` / `fromList` | `t -> real list` / `real list -> t option` | `NONE` for the wrong length |
+| `toTuple` | `t -> real * ... * real` | |
+| `add`, `sub`, `mulc` | `t * t -> t` | `mulc` is componentwise |
+| `scale` | `real * t -> t` | |
+| `neg` | `t -> t` | |
+| `dot`, `dist` | `t * t -> real` | |
+| `length`, `lengthSq` | `t -> real` | `length` is safe from 1E~300 to 1E300 |
+| `normalize` | `t -> t` | zero stays zero |
+| `normalizeOpt` | `t -> t option` | `NONE` for zero, NaN or infinite input |
+| `lerp` | `t * t * real -> t` | |
+| `map` | `(real -> real) -> t -> t` | |
+| `min`, `max` | `t * t -> t` | componentwise, GLSL's `y < x ? y : x` and `x < y ? y : x`: the first argument's component for `0.0` against `~0.0` and when either is NaN |
+| `abs`, `floor`, `ceil`, `fract`, `sign` | `t -> t` | componentwise |
+| `clamp` | `t * t * t -> t` | `clamp (x, lo, hi)`, componentwise |
+| `reflect` | `t * t -> t` | `reflect (I, N)`, N unit |
+| `refract` | `t * t * real -> t` | `refract (I, N, eta)`; zero on total internal reflection |
+| `faceforward` | `t * t * t -> t` | `faceforward (N, I, Nref)`: `N` if `Nref . I < 0`, otherwise `~N` (also when the dot product is exactly 0) |
+| `angle` | `t * t -> real` | in `[0, pi]`; 0 if either is zero |
+| `projectOnto` | `t * t -> t` | component of the first along the second |
+| `equal` | `t * t -> bool` | `Real.==` per component |
+| `approx` | `real -> t * t -> bool` | per-component absolute tolerance |
+| `toString` | `t -> string` | see Conventions |
+| `Vec3.cross` | `t * t -> t` | |
+| `Vec2.cross` | `t * t -> real` | z of the 3D cross product |
+| `Vec2.perp` | `t -> t` | quarter turn counter-clockwise |
+| `Vec2.rotate` | `real * t -> t` | |
+| `Vec3.fromVec2`, `Vec4.fromVec3` | `Vec2.t * real -> t`, `Vec3.t * real -> t` | append a component |
+| `Vec3.xy`, `Vec4.xyz` | `t -> Vec2.t`, `t -> Vec3.t` | drop the last component |
+
+### Mat2, Mat3, Mat4
+
+`VecN` is the vector type of the same size.
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `id` | `t` | |
+| `fromRows`, `fromCols` | `VecN.t * ... * VecN.t -> t` | |
+| `fromList` | `real list -> t` | column-major; raises `Fail` on the wrong length |
+| `fromListOpt` | `real list -> t option` | `NONE` on the wrong length |
+| `toList` | `t -> real list` | column-major |
+| `get` | `t * int * int -> real` | `(m, row, col)`; raises `Subscript` |
+| `row`, `col` | `t * int -> VecN.t` | raise `Subscript` |
+| `add`, `sub`, `mul` | `t * t -> t` | |
+| `scale` | `real * t -> t` | |
+| `transpose` | `t -> t` | |
+| `det`, `trace` | `t -> real` | |
+| `inverse` | `t -> t option` | `NONE` if singular |
+| `mulV` | `t * VecN.t -> VecN.t` | |
+| `outerProduct` | `VecN.t * VecN.t -> t` | `c * transpose r` |
+| `equal`, `approx`, `toString` | as for vectors | |
+| `Mat2.rotate` | `real -> t` | counter-clockwise |
+| `Mat2.scaleM` | `Vec2.t -> t` | |
+| `Mat3.fromMat2`, `Mat3.toMat2` | `Mat2.t -> t`, `t -> Mat2.t` | upper-left block |
+| `Mat3.translate`, `Mat3.scaleM` | `Vec2.t -> t` | homogeneous 2D |
+| `Mat3.rotate` | `real -> t` | homogeneous 2D |
+| `Mat3.transformPoint`, `Mat3.transformDir` | `t * Vec2.t -> Vec2.t` | w = 1 / w = 0 |
+| `Mat3.transformPointOpt` | `t * Vec2.t -> Vec2.t option` | `NONE` if the resulting w is 0, or w or a result component is NaN or infinite |
+| `Mat4.toMat3`, `Mat4.fromMat3` | `t -> Mat3.t`, `Mat3.t -> t` | upper-left block |
+| `Mat4.transformPoint`, `Mat4.transformDir` | `t * Vec3.t -> Vec3.t` | w = 1 / w = 0 |
+| `Mat4.transformPointOpt` | `t * Vec3.t -> Vec3.t option` | `NONE` if the resulting w is 0, or w or a result component is NaN or infinite |
+| `Mat4.normalMatrix` | `t -> Mat3.t option` | inverse transpose of the 3x3 block; `NONE` if it is singular or the result is not finite |
+| `Mat4.inverseAffine` | `t -> t option` | `NONE` unless the bottom row is `(0,0,0,1)`, and if the block is singular or the result is not finite |
+| `Mat4.translate`, `Mat4.scaleM` | `Vec3.t -> t` | |
+| `Mat4.shear` | `{xy, xz, yx, yz, zx, zy : real} -> t` | `x' = x + xy*y + xz*z`, ... |
+| `Mat4.rotate` | `real * Vec3.t -> t` | angle, axis of any length |
+| `Mat4.rotateX`, `rotateY`, `rotateZ` | `real -> t` | |
+| `Mat4.perspective`, `perspectiveZO`, `perspectiveLH` | `{fovy, aspect, near, far : real} -> t` | |
+| `Mat4.infinitePerspective` | `{fovy, aspect, near : real} -> t` | far plane at infinity |
+| `Mat4.perspectiveFov` | `{fov, width, height, near, far : real} -> t` | |
+| `Mat4.ortho`, `orthoZO`, `orthoLH` | `{left, right, bottom, top, near, far : real} -> t` | |
+| `Mat4.ortho2D` | `{left, right, bottom, top : real} -> t` | near = ~1, far = 1 |
+| `Mat4.frustum`, `frustumZO` | `{left, right, bottom, top, near, far : real} -> t` | |
+| `Mat4.pickMatrix` | `{center : Vec2.t, delta : Vec2.t, viewport : vp} -> t` | `gluPickMatrix` |
+| `Mat4.lookAt`, `lookAtLH` | `{eye, center, up : Vec3.t} -> t` | |
+| `Mat4.lookAtOpt` | `{eye, center, up : Vec3.t} -> t option` | `NONE` where `lookAt` substitutes a direction, or the matrix is not finite |
+
+### Quat
+
+Components are in `(w, x, y, z)` order.
+
+| Function | Type | Notes |
+| --- | --- | --- |
+| `quat` | `real * real * real * real -> t` | |
+| `id` | `t` | |
+| `w`, `x`, `y`, `z` | `t -> real` | |
+| `toList` | `t -> real list` | |
+| `fromAxisAngle` | `Vec3.t * real -> t` | axis of any length |
+| `toAxisAngle` | `t -> Vec3.t * real` | `(axis q, angle q)`: the same rotation as was put into `fromAxisAngle`, but with a unit axis and the angle brought into `[0, 2 pi]`, so a negative angle comes back positive about the negated axis |
+| `axis`, `angle` | `t -> Vec3.t`, `t -> real` | angle in `[0, 2 pi]`; axis `+z` for no rotation |
+| `add`, `sub`, `mul` | `t * t -> t` | `mul` is the Hamilton product |
+| `scale` | `real * t -> t` | |
+| `neg`, `conj` | `t -> t` | |
+| `dot` | `t * t -> real` | |
+| `length`, `lengthSq` | `t -> real` | |
+| `normalize` | `t -> t` | zero gives `id` |
+| `normalizeOpt`, `inverse` | `t -> t option` | `NONE` if any component is NaN or infinite, or all are zero; `inverse` also for a length below about 5.6E~309, whose inverse overflows |
+| `rotateV` | `t * Vec3.t -> Vec3.t` | normalizes first |
+| `slerp`, `nlerp` | `t * t * real -> t` | shorter arc |
+| `fromTo` | `Vec3.t * Vec3.t -> t` | shortest rotation between two directions: the angle between them about `a x b`, right up to opposite; exactly opposite gives a half turn about some perpendicular axis; `id` for a zero or non-finite vector |
+| `lookRotation` | `{forward : Vec3.t, up : Vec3.t} -> t` | `~z` to `forward`, `+y` towards `up` |
+| `toMat3`, `toMat4` | `t -> Mat3.t`, `t -> Mat4.t` | |
+| `fromMat3`, `fromMat4` | `Mat3.t -> t`, `Mat4.t -> t` | from a rotation matrix |
+| `equal`, `approx`, `toString` | as for vectors | |
+
 ### Conventions
 
 - **Column-major** storage (`Mat4.toList` yields elements in column order).
 - Right-handed coordinate system; `lookAt`/`perspective` produce a right-handed
-  view looking down `-Z`, matching OpenGL.
+  view looking down `-Z`, matching OpenGL. The `LH` and `ZO` variants are opt-in.
 - Inverses of singular matrices return `NONE` rather than raising. A determinant
   no larger than its own rounding error counts as zero.
 - `normalize` of a zero vector returns the zero vector (no division by zero).
@@ -125,14 +321,58 @@ depth `z` in `[0, 1]`); `unproject` is its inverse and returns `Vec3.zero` when
 - `rotate` and `fromAxisAngle` with a zero axis give the identity, and `rotateV`
   normalizes its quaternion. `lookAt` gives a valid view matrix even when `up`
   is parallel to the view direction or `eye = center`; see `glm.sig`.
-- `Real.==` underlies `equal`; use `approx eps` for tolerance-based comparison.
+- Functions that cannot answer come in two forms. The original names return a
+  sentinel: `project`/`unproject` give `Vec3.zero`, `transformPoint` gives the
+  undivided x, y, z when w = 0, `normalize` gives zero (`Quat.id` for
+  quaternions), `lookAt` substitutes a direction. The `...Opt` names beside
+  them return `NONE` in exactly those cases.
+- No `option` result holds a NaN or an infinity: `normalizeOpt`,
+  `transformPointOpt`, `lookAtOpt`, `projectOpt`, `unprojectOpt`,
+  `unprojectWith`, the three `ZO` forms, `Quat.inverse`, `Mat4.normalMatrix`
+  and `Mat4.inverseAffine` check every component of what they are about to
+  return, so NaN or infinite input (in a point, a matrix or the viewport) and
+  overflow on the way all give `NONE`. The exceptions are the matrix `inverse`
+  functions, which test only for singularity, and `fromListOpt` /
+  `Vec*.fromList`, which only count elements.
+- `Vec*.min` and `max` are GLSL's `y < x ? y : x` and `x < y ? y : x`, not
+  `Real.min`/`Real.max`: for `0.0` against `~0.0`, and when either component
+  is NaN, the first argument's component is returned, identically under both
+  compilers. (`Real.min (NaN, 1.0)` is `1.0`; `Vec2.min` gives NaN there.)
+- `fract` stays below 1: where `x - floor x` rounds to `1.0` (negative `x`
+  smaller than about 1E~16 in size) it returns the largest real below 1. GLSL
+  returns `1.0` there.
+- `smoothstep` defines what GLSL leaves undefined. Equal edges act as `step`.
+  Reversed edges (`edge0 > edge1`) give the falling curve,
+  `1 - smoothstep (edge1, edge0, x)`. An infinite edge gives the limit: 0 at
+  or below the lower edge, 1 at or above the upper one, and for `x` strictly
+  between them 1 if only the lower edge is infinite, 0 if only the upper one
+  is, and 1/2 if both are. The result is NaN only if an argument is NaN.
+- `Math.sin` and `Math.cos` can differ in the last bit between compilers and
+  platforms, so the matrices and quaternions built from angles (`rotate*`,
+  `Vec2.rotate`, `fromAxisAngle`, `perspective*`) agree across them to about
+  1E~15, not bit for bit. Compare with `approx`, and print fewer than about
+  12 significant digits where output must be reproducible.
+- `open Glm`, `open Glm.Vec3` and the like shadow the Basis `abs`, `min`,
+  `max`, `floor`, `ceil`, `map` and `sign`; prefer a short structure alias.
+- The only functions that raise are `Mat2/3/4.fromList` (`Fail`, wrong length;
+  `fromListOpt` does not) and `get`/`row`/`col` (`Subscript`, index out of
+  range).
+- `Real.==` underlies `equal`, so `0.0` equals `~0.0` and NaN equals nothing,
+  itself included; use `approx eps` for tolerance-based comparison.
+- `toString` prints six significant digits with SML's `~` for minus. It is for
+  logs, not a round-trip format, and integral or very large components print
+  differently under MLton (`1`, `123457000`) and Poly/ML (`1.0`,
+  `1.23457E8`).
+- `slerp` switches to a normalized lerp when the two quaternions are within
+  about 3.6 degrees of each other (dot product above 0.9995).
 
 ## Build & test
 
 ```
 make test        # build + run the suite under MLton
 make test-poly   # run the suite under Poly/ML
-make all-tests   # both compilers
+make all-tests   # both compilers, plus a byte-for-byte diff of their output
+make example     # the demo: assets/transforms.png and a text tour of the API
 make clean
 ```
 

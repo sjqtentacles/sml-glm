@@ -9,5 +9,8 @@ support.sml
 test_vec.sml
 test_mat.sml
 test_quat.sml
+test_api.sml
+test_ext.sml
+test_props.sml
 entry.sml
 main.sml
