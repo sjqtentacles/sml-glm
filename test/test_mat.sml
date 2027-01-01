@@ -1,4 +1,4 @@
-(* test_mat.sml -- Mat3/Mat4 suite *)
+(* test_mat.sml -- Mat2/Mat3/Mat4 suite, projections, project/unproject *)
 
 structure MatTests =
 struct

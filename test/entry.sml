@@ -9,6 +9,9 @@ fun runAllSuites () =
   ; VecTests.run ()
   ; MatTests.run ()
   ; QuatTests.run ()
+  ; ApiTests.run ()
+  ; ExtTests.run ()
+  ; PropTests.run ()
   ; Harness.run () )
 
 fun main () =
